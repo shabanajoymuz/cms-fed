@@ -1,0 +1,101 @@
+
+trigger: none # Manual trigger only
+
+pr: none  # No PR triggers
+
+parameters:
+  - name: deploymentFolder
+    displayName: 'Select Deployment Folder'
+    type: string
+    default: foundation
+    values:
+      - basecluster
+      - foundation
+      - cmscore
+      - fedcore
+
+  - name: environment
+    displayName: 'Select Environment'
+    type: string
+    default: dev
+    values:
+      - dev
+      - sit
+      - uat_cms
+      - uat_fed
+      - prod
+      - sandbox
+
+  - name: deploymentAction
+    displayName: 'Select Deployment Action'
+    type: string
+    default: plan
+    values:
+      - plan
+      - apply
+      - destroy
+
+pool:
+  name: ado-mgmt-agents
+
+variables:
+  - group: common variables # This variable group contains common environment variables used at the global level
+  # Dynamic environment-specific variable group loading (skip for sandbox)
+  # - ${{ if ne(parameters.environment, 'sandbox') }}:
+  #   - group: cmsfed-${{ parameters.environment }}-variables
+  - ${{ if eq(parameters.environment, 'dev') }}:
+    - group: cmsfed-dev-variables
+  - ${{ if eq(parameters.environment, 'sit') }}:
+    - group: cmsfed-sit-variables
+  - ${{ if eq(parameters.environment, 'uat_cms') }}:
+    - group: cms-uat-variables
+  - ${{ if eq(parameters.environment, 'uat_fed') }}:
+    - group: fed-uat-variables
+  # Use common sandbox variable group when environment is sandbox
+  - ${{ if eq(parameters.environment, 'sandbox') }}:
+    - group: cmsfed-sbx-variables
+  
+
+resources:
+  repositories:
+    - repository: ado-pipeline-templates
+      type: git
+      name: ALZ-Infra/ado-pipeline-templates
+      ref: main
+      persistCredentials: true
+
+    # - repository: terraform-modules
+    #   type: git
+    #   name: ALZ-Infra/terraform-modules
+    #   ref: main
+    #   persistCredentials: true
+
+
+stages:
+  # Terraform Plan Stage (always runs for plan and apply)
+  # - ${{ if or(eq(parameters.deploymentAction, 'plan'), eq(parameters.deploymentAction, 'apply')) }}:
+  - ${{ if eq(parameters.deploymentAction, 'plan') }}:
+    - template: terraform-plan-stage.yml@ado-pipeline-templates
+      parameters:
+        deploymentFolder: ${{ parameters.deploymentFolder }}
+        environment: ${{ parameters.environment }}
+        deploymentAction: ${{ parameters.deploymentAction }}
+
+  # Terraform Apply Stage (only runs for apply action)
+  - ${{ if eq(parameters.deploymentAction, 'apply') }}:
+    - template: terraform-apply-stage.yml@ado-pipeline-templates
+      parameters:
+        adoEnvironment: $(adoEnvironment)
+        deploymentFolder: ${{ parameters.deploymentFolder }}
+        environment: ${{ parameters.environment }}
+        # dependsOn: Plan_${{ parameters.environment }}_${{ parameters.deploymentFolder }}
+        deploymentAction: ${{ parameters.deploymentAction }}
+
+  # Terraform Destroy Stage (only runs for destroy action)
+  - ${{ if eq(parameters.deploymentAction, 'destroy') }}:
+    - template: terraform-destroy-stage.yml@ado-pipeline-templates
+      parameters:
+        adoEnvironment: $(adoEnvironment)
+        deploymentFolder: ${{ parameters.deploymentFolder }}
+        deploymentAction: ${{ parameters.deploymentAction }}
+        environment: ${{ parameters.environment }}
